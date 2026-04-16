@@ -12,8 +12,21 @@ class ConnectionScreen extends StatefulWidget {
 
 class _ConnectionScreenState extends State<ConnectionScreen> {
   final ConnectionController _controller = ConnectionController();
-  final TextEditingController _urlController =
-      TextEditingController(text: 'http://127.0.0.1:6666');
+  final TextEditingController _urlController = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSavedUrl();
+  }
+
+  Future<void> _loadSavedUrl() async {
+    final initialUrl = await _controller.loadInitialUrl();
+    if (!mounted) {
+      return;
+    }
+    _urlController.text = initialUrl;
+  }
 
   @override
   void dispose() {
@@ -34,12 +47,14 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                const Text('Paste the host join URL (or direct server URL). It will be saved locally.'),
+                const SizedBox(height: 8),
                 TextField(
                   controller: _urlController,
                   keyboardType: TextInputType.url,
                   decoration: const InputDecoration(
                     labelText: 'Server base URL',
-                    hintText: 'http://127.0.0.1:6666',
+                    hintText: 'http://192.168.x.x:6666 or megahard://join?...',
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -52,7 +67,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                       child: const Text('Check connection'),
                     ),
                     const SizedBox(width: 12),
-                    if (_controller.isChecking)
+                    if (_controller.isChecking || _controller.loadingSavedUrl)
                       const SizedBox(
                         width: 20,
                         height: 20,
@@ -100,7 +115,7 @@ class _ConnectionScreenState extends State<ConnectionScreen> {
                             );
                           }
                         : null,
-                    child: const Text('Continue'),
+                    child: const Text('Join jukebox'),
                   ),
                 ),
               ],

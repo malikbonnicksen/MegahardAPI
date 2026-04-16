@@ -184,3 +184,97 @@ A lightweight Flutter/Dart API layer is included under:
 - `flutter_client/lib/megahard_api/`
 
 It contains typed models, a reusable `MegahardApiClient`, and a `MegahardApiException` abstraction aligned with `openapi.json`. See `flutter_client/README.md` for usage.
+
+
+## Moderated Queue + Rule Engine v1
+
+### State model
+
+Song requests now live in a centralized moderation pipeline with explicit states:
+
+- `pending`
+- `approved`
+- `rejected`
+- `playing`
+- `played`
+
+Guests submit requests via `POST /requests`. The server evaluates rules at submission time. In strict mode, passing requests land in `pending`. In party mode, passing requests auto-enter `approved`.
+
+### Rule behavior
+
+Rule checks are centralized in `rule_engine.py` and enforced server-side before persistence:
+
+- optional allowed artist whitelist
+- blocked artists
+- optional allowed genre whitelist (applies when genre metadata is known)
+- blocked genres
+- duplicate prevention (against active pending/approved/playing requests)
+- max approved queue length
+
+Rule-failed submissions are persisted as `rejected` with a clear `rejection_reason`.
+
+### System modes
+
+Persisted setting `system_mode` supports:
+
+- `strict`: accepted guest requests become `pending`
+- `party`: accepted guest requests become `approved`
+
+Mode is exposed publicly through `GET /settings` and can be changed in admin config.
+
+### Admin moderation and configuration
+
+Admin UI now includes:
+
+- pending request list with approve/reject actions
+- approved/playing queue list with remove action
+- rules editor
+- strict/party mode selector
+
+Related API endpoints:
+
+- `GET /admin/requests/pending`
+- `GET /admin/requests/approve?request_id=<id>`
+- `POST /admin/requests/reject?request_id=<id>`
+- `GET /admin/requests/remove?request_id=<id>`
+- `GET /admin/config`
+- `POST /admin/config`
+
+### Playback ownership and reconciliation
+
+Playback transitions are server-owned:
+
+- only `approved` requests can move to `playing`
+- only `playing` requests move to `played`
+- `pending` and `rejected` never reach Spotify playback
+
+A lightweight reconciliation step compares current Spotify playback with DB state and repairs drift by marking stale `playing` entries as `played`, then promoting matching/next approved items when possible.
+
+### Migration notes
+
+Schema moved from version `1` to `2`.
+
+Migration creates:
+
+- `song_requests` table (stateful moderation pipeline)
+- `settings` table (rules + mode)
+
+Legacy rows from `playlist_entries`/`history_entries` are migrated into `song_requests` as `approved` requests, and previous allowed genres are mapped into the new rules config.
+
+
+## Join URL / QR onboarding notes
+
+The admin UI now exposes a guest join URL and QR code for low-friction room onboarding.
+
+- Join URL source priority:
+  1. Admin-configured `public_join_base_url` (stored in `settings`)
+  2. Best-effort inferred URL from request host/proto headers
+- Shared QR payload format: `megahard://join?server=<urlencoded_base_url>`
+- Flutter guests can paste either the wrapper join URL or direct server base URL.
+
+Limitations:
+
+- Optimized for local network rooms.
+- If LAN IP changes, previously shared URLs may become invalid.
+- Reverse proxy/custom domain deployments should explicitly set `public_join_base_url`.
+- Join URL is convenience onboarding, not authentication.

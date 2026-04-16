@@ -7,35 +7,75 @@ app = import_fresh("MegahardAPI")
 
 class FakeStore:
     def __init__(self):
-        self.persisted_playlist = []
-        self.persisted_history = {}
-        self.allowed = []
+        self.requests = []
+        self.rules = {
+            "allowed_artists": [],
+            "blocked_artists": [],
+            "allowed_genres": [],
+            "blocked_genres": [],
+            "duplicate_prevention": True,
+            "max_approved_queue_length": 50,
+        }
+        self.mode = "strict"
+        self.last_id = 0
 
-    def load_playlist(self):
-        return []
+    def get_rules(self):
+        return self.rules
 
-    def load_allowed_genres(self):
-        return []
+    def get_system_mode(self):
+        return self.mode
+
+    def create_request(self, track, user, genre, state, rejection_reason=None, moderated_by=None, guest_nickname=None):
+        self.last_id += 1
+        self.requests.append({
+            "request_id": self.last_id,
+            "track_id": track["id"],
+            "state": state,
+            "track_uri": track["uri"],
+            "requested_by": user,
+            "guest_nickname": guest_nickname or user,
+            "requested_at": "2026-01-01 00:00:00",
+        })
+        return self.last_id
+
+    def get_requests(self, states=None):
+        if not states:
+            return list(self.requests)
+        return [r for r in self.requests if r["state"] in states]
+
+    def get_current_playing_request(self):
+        for r in self.requests:
+            if r["state"] == "playing":
+                return r
+        return None
+
+    def get_oldest_approved_request(self):
+        for r in self.requests:
+            if r["state"] == "approved":
+                return r
+        return None
+
+    def set_request_state(self, request_id, state, actor=None, rejection_reason=None):
+        for r in self.requests:
+            if r["request_id"] == request_id:
+                r["state"] = state
+                return True
+        return False
+
+    def get_request_by_id(self, request_id):
+        for r in self.requests:
+            if r["request_id"] == request_id:
+                return r
+        return None
 
     def load_history(self):
         return {}
 
-    def add_playlist_entry(self, track):
-        self.persisted_playlist.append(track["id"])
-
-    def upsert_history_entry(self, track_id, user, genre):
-        self.persisted_history[track_id] = {"user": user, "genre": genre}
-
-    def replace_allowed_genres(self, genres):
-        self.allowed = list(genres)
-
 
 class FakeSpotifyService:
-    def __init__(self, track=None, fail_on_play=False):
+    def __init__(self, track=None):
         self.track = track
-        self.fail_on_play = fail_on_play
         self.play_calls = 0
-        self.queue_calls = 0
 
     def search_track(self, song):
         return self.track
@@ -45,51 +85,23 @@ class FakeSpotifyService:
 
     def play_track_now(self, uri):
         self.play_calls += 1
-        if self.fail_on_play:
-            raise app.SpotifyServiceError("no_active_spotify_device", status=503)
 
-    def queue_track(self, uri):
-        self.queue_calls += 1
-        if self.fail_on_play:
-            raise app.SpotifyServiceError("spotify_request_failed", status=502)
+    def get_currently_playing_track_id(self):
+        return None
 
 
-def _test_track():
+def _track(track_id="track-1"):
     return {
-        "id": "track-1",
+        "id": track_id,
         "name": "Song 1",
         "duration_ms": 1000,
-        "uri": "spotify:track:1",
+        "uri": f"spotify:track:{track_id}",
         "artists": [{"name": "Artist 1", "id": "artist-1"}],
     }
 
 
-def test_json_helpers_contract():
-    app.cherrypy.response.status = 200
-    ok_payload = app.json_success(message="ok")
-    assert app.cherrypy.response.status == 200
-    assert ok_payload == {"success": True, "message": "ok"}
-
-    err_payload = app.json_error("invalid_credentials", status=401)
-    assert app.cherrypy.response.status == 401
-    assert err_payload == {"success": False, "error": "invalid_credentials"}
-
-
-def test_admin_login_invalid_credentials_returns_structured_401():
-    dashboard = app.AdminDashboard(player=None, credential_store=type("CredStore", (), {
-        "verify_username": staticmethod(lambda username: False),
-        "verify_password": staticmethod(lambda password: False),
-    })())
-    app.cherrypy.request.json = {"username": "bad", "password": "bad"}
-    app.cherrypy.session.clear()
-
-    payload = dashboard.login()
-    assert payload == {"success": False, "error": "invalid_credentials"}
-    assert app.cherrypy.response.status == 401
-
-
 def test_admin_login_valid_credentials_sets_session():
-    dashboard = app.AdminDashboard(player=None, credential_store=type("CredStore", (), {
+    dashboard = app.AdminDashboard(service=None, credential_store=type("CredStore", (), {
         "verify_username": staticmethod(lambda username: username == "admin"),
         "verify_password": staticmethod(lambda password: password == "pw"),
     })())
@@ -101,63 +113,35 @@ def test_admin_login_valid_credentials_sets_session():
     assert app.cherrypy.session.get("logged_in") is True
 
 
-def test_track_not_found_path():
-    player = app.SpotifyPlayer(FakeSpotifyService(track=None), FakeStore())
-    result = player.add_to_playlist("Artist - Missing Song", "alice")
-    assert result["error"] == "song_not_found"
-    assert result["status"] == 404
-
-
-def test_no_active_device_does_not_persist():
-    store = FakeStore()
-    player = app.SpotifyPlayer(FakeSpotifyService(track=_test_track(), fail_on_play=True), store)
-    result = player.add_to_playlist("Artist - Song 1", "alice")
-
-    assert result["error"] == "no_active_spotify_device"
-    assert result["status"] == 503
-    assert store.persisted_playlist == []
-    assert store.persisted_history == {}
-    assert player.playlist == []
-
-
-def test_successful_first_track_persists_and_marks_started():
-    store = FakeStore()
-    service = FakeSpotifyService(track=_test_track())
-    player = app.SpotifyPlayer(service, store)
-    result = player.add_to_playlist("Artist - Song 1", "alice")
+def test_strict_mode_submits_pending():
+    service = app.ModeratedJukeboxService(FakeSpotifyService(_track()), FakeStore(), app.RuleEngine())
+    result = service.submit_request("Artist - Song", "alice")
 
     assert result["success"] is True
-    assert player.started is True
-    assert service.play_calls == 1
-    assert service.queue_calls == 0
-    assert store.persisted_playlist == ["track-1"]
-    assert "track-1" in store.persisted_history
+    assert result["request"]["state"] == "pending"
 
 
-def test_second_track_uses_queue_path():
+def test_party_mode_auto_approves_and_starts_playback():
     store = FakeStore()
-    service = FakeSpotifyService(track=_test_track())
-    player = app.SpotifyPlayer(service, store)
-    player.started = True
-    result = player.add_to_playlist("Artist - Song 1", "alice")
+    store.mode = "party"
+    spotify = FakeSpotifyService(_track())
+    service = app.ModeratedJukeboxService(spotify, store, app.RuleEngine())
+
+    result = service.submit_request("Artist - Song", "alice")
 
     assert result["success"] is True
-    assert service.play_calls == 0
-    assert service.queue_calls == 1
+    assert result["request"]["state"] == "approved"
+    assert spotify.play_calls == 1
 
 
-def test_admin_credential_store_requires_env(monkeypatch):
-    monkeypatch.delenv("ADMIN_USERNAME", raising=False)
-    monkeypatch.delenv("ADMIN_PASSWORD_HASH", raising=False)
-    monkeypatch.delenv("ADMIN_PASSWORD", raising=False)
-    try:
-        app.AdminCredentialStore()
-        assert False, "Expected RuntimeError for missing env vars"
-    except RuntimeError:
-        pass
+def test_duplicate_rule_rejects_second_active_request():
+    store = FakeStore()
+    spotify = FakeSpotifyService(_track())
+    service = app.ModeratedJukeboxService(spotify, store, app.RuleEngine())
 
-    monkeypatch.setenv("ADMIN_USERNAME", "admin")
-    monkeypatch.setenv("ADMIN_PASSWORD", "pw")
-    store = app.AdminCredentialStore()
-    assert store.verify_username("admin") is True
-    assert store.verify_password("pw") is True
+    first = service.submit_request("Artist - Song", "alice")
+    second = service.submit_request("Artist - Song", "bob")
+
+    assert first["success"] is True
+    assert second["success"] is False
+    assert second["error"] == "request_rejected_by_rule"

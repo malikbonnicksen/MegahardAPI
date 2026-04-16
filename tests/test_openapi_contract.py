@@ -9,12 +9,14 @@ def test_openapi_spec_includes_client_facing_routes():
     assert "/health" in paths
     assert "/ready" in paths
     assert "/queue" in paths
+    assert "/requests" in paths
     assert "/history" in paths
     assert "/search" in paths
-    assert "/" in paths  # compatibility alias
+    assert "/settings" in paths
+    assert "/" in paths
 
     assert "get" in paths["/queue"]
-    assert "post" in paths["/queue"]
+    assert "post" in paths["/requests"]
     assert paths["/"]["get"]["deprecated"] is True
     assert paths["/"]["put"]["deprecated"] is True
 
