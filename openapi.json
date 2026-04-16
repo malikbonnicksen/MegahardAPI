@@ -1,0 +1,379 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Megahard App API",
+    "version": "1.0.0",
+    "description": "Client-facing API contract for Flutter integration. Admin endpoints are intentionally excluded."
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness check",
+        "responses": {
+          "200": {
+            "description": "Service process is up",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "Readiness check",
+        "responses": {
+          "200": {
+            "description": "Service is ready to serve app responsibilities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service is not ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotReadyResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/queue": {
+      "get": {
+        "summary": "Get queue",
+        "responses": {
+          "200": {
+            "description": "Current queue snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add track to queue",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueAddRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Track accepted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request, for example missing song",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Track not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Track already in queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Dependency/service temporarily unavailable (for example Spotify device/service issues)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/history": {
+      "get": {
+        "summary": "Get song/user history",
+        "responses": {
+          "200": {
+            "description": "History snapshot",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HistoryResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/search": {
+      "get": {
+        "summary": "Search Spotify track candidates",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Search result list (may be empty)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SearchResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Compatibility alias for GET /queue",
+        "deprecated": true,
+        "responses": {
+          "200": {
+            "description": "Same payload as GET /queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QueueResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Compatibility alias for POST /queue",
+        "deprecated": true,
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueueAddRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Same payload as POST /queue success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageSuccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Track": {
+        "type": "object",
+        "properties": {
+          "Artist": { "type": "string" },
+          "Song": { "type": "string" },
+          "Duration": { "type": "integer" },
+          "id": { "type": "string" }
+        },
+        "required": ["Artist", "Song", "Duration", "id"]
+      },
+      "SearchResult": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "artist": { "type": "string" },
+          "song": { "type": "string" },
+          "duration_ms": { "type": "integer" },
+          "genre": { "type": "string" }
+        },
+        "required": ["id", "artist", "song", "duration_ms", "genre"]
+      },
+      "HealthResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [true] },
+          "service_status": { "type": "string", "enum": ["ok"] }
+        },
+        "required": ["success", "service_status"]
+      },
+      "ReadyResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [true] },
+          "ready": { "type": "boolean", "enum": [true] },
+          "checks": {
+            "type": "object",
+            "additionalProperties": { "type": "boolean" }
+          }
+        },
+        "required": ["success", "ready", "checks"]
+      },
+      "NotReadyResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [false] },
+          "ready": { "type": "boolean", "enum": [false] },
+          "error": { "type": "string", "enum": ["not_ready"] },
+          "message": { "type": "string" },
+          "checks": {
+            "type": "object",
+            "additionalProperties": { "type": "boolean" }
+          }
+        },
+        "required": ["success", "ready", "error", "checks"]
+      },
+      "QueueResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [true] },
+          "playlist": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Track" }
+          }
+        },
+        "required": ["success", "playlist"]
+      },
+      "QueueAddRequest": {
+        "type": "object",
+        "properties": {
+          "song": { "type": "string" },
+          "user": { "type": "string", "default": "anonymous" }
+        },
+        "required": ["song"]
+      },
+      "HistoryResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [true] },
+          "history": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "user": { "type": "string" },
+                "genre": { "type": "string" }
+              },
+              "required": ["user", "genre"]
+            }
+          }
+        },
+        "required": ["success", "history"]
+      },
+      "SearchResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [true] },
+          "results": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/SearchResult" }
+          }
+        },
+        "required": ["success", "results"]
+      },
+      "MessageSuccessResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [true] },
+          "message": { "type": "string" }
+        },
+        "required": ["success", "message"]
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "properties": {
+          "success": { "type": "boolean", "enum": [false] },
+          "error": { "type": "string" },
+          "message": { "type": "string" }
+        },
+        "required": ["success", "error"]
+      }
+    }
+  }
+}

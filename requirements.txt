@@ -1,0 +1,4 @@
+CherryPy==18.10.0
+spotipy==2.24.0
+cryptography==42.0.8
+bcrypt==4.1.3

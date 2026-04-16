@@ -32,6 +32,12 @@
         <div id="dashboard" class="hidden">
             <h2>Playlist</h2>
             <ul id="playlist"></ul>
+
+            <h2>Allowed Genres</h2>
+            <ul id="allowed-genres"></ul>
+            <label for="genre-input">Genres (comma separated):</label>
+            <input type="text" id="genre-input" placeholder="e.g. pop, rock, jazz">
+            <button onclick="updateGenres()" class="button">Update Genres</button>
             
             <h2>User Activity</h2>
             <ul id="user-activity"></ul>
@@ -42,76 +48,136 @@
     </main>
 
     <script>
+        async function parseJsonSafe(response) {
+            try {
+                return await response.json();
+            } catch (_) {
+                return null;
+            }
+        }
+
+        function readErrorMessage(payload, fallbackMessage) {
+            if (payload && typeof payload.message === 'string' && payload.message.trim()) {
+                return payload.message;
+            }
+            if (payload && typeof payload.error === 'string' && payload.error.trim()) {
+                return payload.error;
+            }
+            return fallbackMessage;
+        }
+
         async function login(event) {
             event.preventDefault();
             const username = document.getElementById('username').value;
             const password = document.getElementById('password').value;
 
-            const response = await fetch('/admin/login', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ username, password })
-            });
+            try {
+                const response = await fetch('/admin/login', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ username, password })
+                });
+                const payload = await parseJsonSafe(response);
 
-            if (response.ok) {
-                document.getElementById('login-form').classList.add('hidden');
-                document.getElementById('dashboard').classList.remove('hidden');
-                loadDashboard();
-            } else {
-                alert("Invalid login credentials.");
+                if (response.ok) {
+                    document.getElementById('login-form').classList.add('hidden');
+                    document.getElementById('dashboard').classList.remove('hidden');
+                    await loadDashboard();
+                } else {
+                    alert(readErrorMessage(payload, "Invalid login credentials."));
+                }
+            } catch (error) {
+                alert("Login request failed. Please check your connection and try again.");
             }
         }
 
         async function loadDashboard() {
-            const response = await fetch('/admin');
-            const data = await response.json();
+            try {
+                const response = await fetch('/admin');
+                const data = await parseJsonSafe(response);
+                if (!response.ok || !data) {
+                    alert(readErrorMessage(data, "Failed to load dashboard data."));
+                    return;
+                }
         
-            // PLAYLIST
-            const playlistEl = document.getElementById('playlist');
-            playlistEl.innerHTML = '';
-            (data.playlist || []).forEach(track => {
-                const li = document.createElement('li');
-                li.textContent = `${track.Artist} – ${track.Song}`;
-                playlistEl.appendChild(li);
-            });
+                // PLAYLIST
+                const playlistEl = document.getElementById('playlist');
+                if (playlistEl) {
+                    playlistEl.innerHTML = '';
+                    (data.playlist || []).forEach(track => {
+                        const li = document.createElement('li');
+                        li.textContent = `${track.Artist} – ${track.Song}`;
+                        playlistEl.appendChild(li);
+                    });
+                }
         
-            // ALLOWED GENRES
-            const genresEl = document.getElementById('allowed-genres');
-            genresEl.innerHTML = '';
-            (data.allowed_genres || []).forEach(genre => {
-                const li = document.createElement('li');
-                li.textContent = genre;
-                genresEl.appendChild(li);
-            });
+                // ALLOWED GENRES
+                const genresEl = document.getElementById('allowed-genres');
+                if (genresEl) {
+                    genresEl.innerHTML = '';
+                    (data.allowed_genres || []).forEach(genre => {
+                        const li = document.createElement('li');
+                        li.textContent = genre;
+                        genresEl.appendChild(li);
+                    });
+                }
         
-            // USER ACTIVITY
-            const userActEl = document.getElementById('user-activity');
-            userActEl.innerHTML = '';
-            Object.entries(data.user_history || {}).forEach(([trackId, info]) => {
-                const li = document.createElement('li');
-                li.textContent = `${info.user} — ${info.genre} (${trackId})`;
-                userActEl.appendChild(li);
-            });
+                // USER ACTIVITY
+                const userActEl = document.getElementById('user-activity');
+                if (userActEl) {
+                    userActEl.innerHTML = '';
+                    Object.entries(data.user_history || {}).forEach(([trackId, info]) => {
+                        const li = document.createElement('li');
+                        li.textContent = `${info.user} — ${info.genre} (${trackId})`;
+                        userActEl.appendChild(li);
+                    });
+                }
+            } catch (error) {
+                alert("Dashboard request failed. Please check your connection and try again.");
+            }
         }
 
 
         async function updateGenres() {
-            const genres = document.getElementById('genre-input').value.split(',');
-            const response = await fetch('/admin', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ genres })
-            });
+            const genreInput = document.getElementById('genre-input');
+            if (!genreInput) {
+                return;
+            }
+            const genres = genreInput.value
+                .split(',')
+                .map(genre => genre.trim())
+                .filter(Boolean);
+            try {
+                const response = await fetch('/admin', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ genres })
+                });
+                const payload = await parseJsonSafe(response);
 
-            if (response.ok) {
-                loadDashboard();
-            } else {
-                alert("Failed to update genres.");
+                if (response.ok) {
+                    await loadDashboard();
+                } else {
+                    alert(readErrorMessage(payload, "Failed to update genres."));
+                }
+            } catch (error) {
+                alert("Genre update request failed. Please try again.");
             }
         }
 
         async function logout() {
-            await fetch('/admin/logout');
+            try {
+                const response = await fetch('/admin/logout');
+                const payload = await parseJsonSafe(response);
+                if (!response.ok) {
+                    alert(readErrorMessage(payload, "Logout failed."));
+                    return;
+                }
+            } catch (error) {
+                alert("Logout request failed. Please check your connection and try again.");
+                return;
+            }
+
             document.getElementById('dashboard').classList.add('hidden');
             document.getElementById('login-form').classList.remove('hidden');
         }
