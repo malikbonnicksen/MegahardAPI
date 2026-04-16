@@ -146,6 +146,22 @@ class SpotifyService:
             self.logger.exception("Spotify device lookup failed")
             raise
 
+
+    def get_currently_playing_track_id(self):
+        try:
+            playback = self._execute_with_retry(
+                "current_playback",
+                lambda: self.spotify.current_playback(),
+                retries=self.SEARCH_RETRIES
+            )
+            item = (playback or {}).get("item")
+            if not isinstance(item, dict):
+                return None
+            return item.get("id")
+        except SpotifyServiceError:
+            self.logger.warning("Failed to load current playback state from Spotify")
+            return None
+
     def play_track_now(self, track_uri):
         device_id = self.get_active_device_id()
         if not device_id:

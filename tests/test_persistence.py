@@ -2,12 +2,10 @@ import os
 import sqlite3
 import tempfile
 
-import pytest
-
 from persistence import PersistenceError, SQLiteStateStore
 
 
-def test_fresh_store_initializes_schema_and_user_version():
+def test_fresh_store_initializes_v2_schema_and_user_version():
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     os.remove(path)
@@ -16,14 +14,14 @@ def test_fresh_store_initializes_schema_and_user_version():
         with sqlite3.connect(path) as conn:
             version = conn.execute("PRAGMA user_version").fetchone()[0]
             tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert version == 1
-        assert {"playlist_entries", "history_entries", "allowed_genres"}.issubset(tables)
+        assert version == 3
+        assert {"song_requests", "settings"}.issubset(tables)
     finally:
         if os.path.exists(path):
             os.remove(path)
 
 
-def test_playlist_history_and_genres_roundtrip():
+def test_rules_settings_and_requests_roundtrip():
     fd, path = tempfile.mkstemp(suffix=".db")
     os.close(fd)
     try:
@@ -35,19 +33,21 @@ def test_playlist_history_and_genres_roundtrip():
             "uri": "spotify:track:track-1",
             "artists": [{"name": "Artist 1", "id": "artist-1"}],
         }
-        store.add_playlist_entry(track)
-        store.upsert_history_entry("track-1", "alice", "pop")
-        store.replace_allowed_genres(["pop", "rock"])
+        request_id = store.create_request(track, "alice", "pop", "pending")
+        store.set_request_state(request_id, "approved", actor="admin")
+        store.replace_rules({"blocked_artists": ["Artist 2"], "max_approved_queue_length": 5})
+        store.set_system_mode("party")
 
         reloaded = SQLiteStateStore(path)
-        playlist = reloaded.load_playlist()
-        history = reloaded.load_history()
-        genres = reloaded.load_allowed_genres()
+        requests = reloaded.get_requests(states=["approved"])
+        rules = reloaded.get_rules()
+        mode = reloaded.get_system_mode()
 
-        assert len(playlist) == 1
-        assert playlist[0]["id"] == "track-1"
-        assert history["track-1"] == {"user": "alice", "genre": "pop"}
-        assert set(genres) == {"pop", "rock"}
+        assert len(requests) == 1
+        assert requests[0]["track_id"] == "track-1"
+        assert rules["blocked_artists"] == ["Artist 2"]
+        assert rules["max_approved_queue_length"] == 5
+        assert mode == "party"
     finally:
         os.remove(path)
 
@@ -57,10 +57,13 @@ def test_incompatible_schema_fails_clearly():
     os.close(fd)
     try:
         with sqlite3.connect(path) as conn:
-            conn.execute("PRAGMA user_version = 1")
+            conn.execute("PRAGMA user_version = 3")
             conn.commit()
 
-        with pytest.raises(PersistenceError, match="Missing required table"):
+        try:
             SQLiteStateStore(path)
+            assert False, "Expected PersistenceError"
+        except PersistenceError as exc:
+            assert "Missing required table" in str(exc)
     finally:
         os.remove(path)

@@ -7,8 +7,10 @@ import '../exceptions/megahard_api_exception.dart';
 import '../models/api_error.dart';
 import '../models/health_status.dart';
 import '../models/history_response.dart';
+import '../models/public_settings_response.dart';
 import '../models/queue_response.dart';
 import '../models/ready_status.dart';
+import '../models/request_submission_response.dart';
 import '../models/search_result.dart';
 import '../models/track.dart';
 
@@ -32,7 +34,7 @@ class MegahardApiClient {
     return response.playlist;
   }
 
-  Future<void> addToQueue(String song, {String? user}) async {
+  Future<RequestSubmissionResponse> submitRequest(String song, {String? user, String? nickname}) async {
     if (song.trim().isEmpty) {
       throw const MegahardApiException(
         errorCode: 'song_required',
@@ -44,8 +46,16 @@ class MegahardApiClient {
     if (user != null && user.trim().isNotEmpty) {
       payload['user'] = user;
     }
-    final json = await _post('/queue', payload);
+    if (nickname != null && nickname.trim().isNotEmpty) {
+      payload['nickname'] = nickname;
+    }
+    final json = await _post('/requests', payload);
     _ensureSuccess(json, 200);
+    return RequestSubmissionResponse.fromJson(json);
+  }
+
+  Future<void> addToQueue(String song, {String? user}) async {
+    await submitRequest(song, user: user, nickname: user);
   }
 
   Future<List<SearchResult>> search(String query) async {
@@ -62,6 +72,12 @@ class MegahardApiClient {
         .map((item) => SearchResult.fromJson(item as Map<String, dynamic>))
         .toList();
     return items;
+  }
+
+  Future<PublicSettingsResponse> getSettings() async {
+    final json = await _get('/settings');
+    _ensureSuccess(json, 200);
+    return PublicSettingsResponse.fromJson(json);
   }
 
   Future<Map<String, dynamic>> getHistory() async {

@@ -1,186 +1,235 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Dashboard</title>
-    <style>
-        body { font-family: Arial, sans-serif; background-color: #f4f4f4; margin: 0; padding: 0; }
-        header { background: #333; color: #fff; padding: 1rem 0; text-align: center; }
-        main { padding: 1rem; }
-        .hidden { display: none; }
-        .button { background-color: #007BFF; color: white; border: none; padding: 10px; cursor: pointer; }
-        .button:hover { background-color: #0056b3; }
-    </style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Megahard Admin</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 0; background: #f3f4f6; }
+    header { background: #1f2937; color: #fff; padding: 12px 16px; }
+    main { padding: 16px; }
+    .card { background: #fff; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .hidden { display: none; }
+    button { cursor: pointer; margin-right: 6px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { border-bottom: 1px solid #ddd; padding: 6px; text-align: left; }
+    textarea, input, select { width: 100%; margin-top: 4px; margin-bottom: 8px; }
+  </style>
 </head>
 <body>
-    <header>
-        <h1>Admin Dashboard</h1>
-    </header>
-    <main>
-        <div id="login-form">
-            <h2>Login</h2>
-            <form onsubmit="login(event)">
-                <label for="username">Username:</label>
-                <input type="text" id="username" required><br>
-                <label for="password">Password:</label>
-                <input type="password" id="password" required><br>
-                <button type="submit" class="button">Login</button>
-            </form>
-        </div>
+<header><h1>Megahard Jukebox Admin</h1></header>
+<main>
+  <div id="login-card" class="card">
+    <h3>Login</h3>
+    <form onsubmit="login(event)">
+      <label>Username</label>
+      <input id="username" required />
+      <label>Password</label>
+      <input id="password" type="password" required />
+      <button type="submit">Login</button>
+    </form>
+  </div>
 
-        <div id="dashboard" class="hidden">
-            <h2>Playlist</h2>
-            <ul id="playlist"></ul>
+  <div id="dashboard" class="hidden">
+    <div class="card">
+      <h3>Live moderation view</h3>
+      <button id="manual-refresh" onclick="refresh({manual:true})">Refresh now</button>
+      <span id="refresh-status"></span>
+    </div>
+    <div class="card">
+      <h3>Guest join</h3>
+      <label>Public join base URL (optional override)</label>
+      <input id="public-join-base-url" placeholder="http://192.168.1.10:6666" />
+      <button onclick="saveJoinSettings()">Save join URL</button>
+      <p><strong>Join URL:</strong> <span id="join-url-text">(not available)</span></p>
+      <p><strong>Share link:</strong> <code id="join-share-text"></code></p>
+      <img id="join-qr" alt="Join QR" style="width:220px;height:220px;display:none;border:1px solid #ddd;" />
+      <p style="font-size: 12px; color: #555;">Best for local network rooms. If your LAN IP changes, update this value.</p>
+    </div>
 
-            <h2>Allowed Genres</h2>
-            <ul id="allowed-genres"></ul>
-            <label for="genre-input">Genres (comma separated):</label>
-            <input type="text" id="genre-input" placeholder="e.g. pop, rock, jazz">
-            <button onclick="updateGenres()" class="button">Update Genres</button>
-            
-            <h2>User Activity</h2>
-            <ul id="user-activity"></ul>
+    <div class="card">
+      <h3>Settings</h3>
+      <label>System mode</label>
+      <select id="system-mode">
+        <option value="strict">strict</option>
+        <option value="party">party</option>
+      </select>
+      <button onclick="saveSettings()">Save settings</button>
+    </div>
 
+    <div class="card">
+      <h3>Rules editor</h3>
+      <label>Allowed artists (comma separated)</label><input id="allowed-artists" />
+      <label>Blocked artists (comma separated)</label><input id="blocked-artists" />
+      <label>Allowed genres (comma separated)</label><input id="allowed-genres" />
+      <label>Blocked genres (comma separated)</label><input id="blocked-genres" />
+      <label><input id="duplicate-prevention" type="checkbox" checked /> duplicate prevention</label>
+      <label>Max approved queue length</label><input id="max-approved" type="number" min="1" value="50" />
+      <label>Guest cooldown minutes (0 to disable)</label><input id="guest-cooldown" type="number" min="0" value="0" />
+      <label>Max active requests per guest</label><input id="guest-active-cap" type="number" min="1" value="2" />
+      <button onclick="saveRules()">Save rules</button>
+    </div>
 
-            <button onclick="logout()" class="button">Logout</button>
-        </div>
-    </main>
+    <div class="card">
+      <h3>Pending Requests</h3>
+      <table><thead><tr><th>ID</th><th>Track</th><th>Nickname</th><th>Actions</th></tr></thead><tbody id="pending-rows"></tbody></table>
+    </div>
 
-    <script>
-        async function parseJsonSafe(response) {
-            try {
-                return await response.json();
-            } catch (_) {
-                return null;
-            }
-        }
+    <div class="card">
+      <h3>Approved Queue / Playing</h3>
+      <table><thead><tr><th>ID</th><th>State</th><th>Track</th><th>Nickname</th><th>Actions</th></tr></thead><tbody id="queue-rows"></tbody></table>
+    </div>
 
-        function readErrorMessage(payload, fallbackMessage) {
-            if (payload && typeof payload.message === 'string' && payload.message.trim()) {
-                return payload.message;
-            }
-            if (payload && typeof payload.error === 'string' && payload.error.trim()) {
-                return payload.error;
-            }
-            return fallbackMessage;
-        }
+    <button onclick="logout()">Logout</button>
+  </div>
+</main>
+<script>
+const el = (id) => document.getElementById(id);
+function csvToList(v){ return v.split(',').map(x=>x.trim()).filter(Boolean); }
+function listToCsv(v){ return (v||[]).join(', '); }
+async function parseJsonSafe(resp){ try { return await resp.json(); } catch { return null; } }
 
-        async function login(event) {
-            event.preventDefault();
-            const username = document.getElementById('username').value;
-            const password = document.getElementById('password').value;
+let refreshTimer = null;
+let refreshInFlight = false;
 
-            try {
-                const response = await fetch('/admin/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ username, password })
-                });
-                const payload = await parseJsonSafe(response);
+function setRefreshStatus(message, isError = false){
+  const node = el('refresh-status');
+  node.textContent = message || '';
+  node.style.color = isError ? '#b91c1c' : '#374151';
+}
 
-                if (response.ok) {
-                    document.getElementById('login-form').classList.add('hidden');
-                    document.getElementById('dashboard').classList.remove('hidden');
-                    await loadDashboard();
-                } else {
-                    alert(readErrorMessage(payload, "Invalid login credentials."));
-                }
-            } catch (error) {
-                alert("Login request failed. Please check your connection and try again.");
-            }
-        }
+function startPolling(){
+  stopPolling();
+  refreshTimer = setInterval(() => { refresh(); }, 7000);
+}
 
-        async function loadDashboard() {
-            try {
-                const response = await fetch('/admin');
-                const data = await parseJsonSafe(response);
-                if (!response.ok || !data) {
-                    alert(readErrorMessage(data, "Failed to load dashboard data."));
-                    return;
-                }
-        
-                // PLAYLIST
-                const playlistEl = document.getElementById('playlist');
-                if (playlistEl) {
-                    playlistEl.innerHTML = '';
-                    (data.playlist || []).forEach(track => {
-                        const li = document.createElement('li');
-                        li.textContent = `${track.Artist} – ${track.Song}`;
-                        playlistEl.appendChild(li);
-                    });
-                }
-        
-                // ALLOWED GENRES
-                const genresEl = document.getElementById('allowed-genres');
-                if (genresEl) {
-                    genresEl.innerHTML = '';
-                    (data.allowed_genres || []).forEach(genre => {
-                        const li = document.createElement('li');
-                        li.textContent = genre;
-                        genresEl.appendChild(li);
-                    });
-                }
-        
-                // USER ACTIVITY
-                const userActEl = document.getElementById('user-activity');
-                if (userActEl) {
-                    userActEl.innerHTML = '';
-                    Object.entries(data.user_history || {}).forEach(([trackId, info]) => {
-                        const li = document.createElement('li');
-                        li.textContent = `${info.user} — ${info.genre} (${trackId})`;
-                        userActEl.appendChild(li);
-                    });
-                }
-            } catch (error) {
-                alert("Dashboard request failed. Please check your connection and try again.");
-            }
-        }
+function stopPolling(){
+  if(refreshTimer){
+    clearInterval(refreshTimer);
+    refreshTimer = null;
+  }
+}
 
+async function login(event){
+  event.preventDefault();
+  const response = await fetch('/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:el('username').value,password:el('password').value})});
+  if(!response.ok){ alert('Login failed'); return; }
+  el('login-card').classList.add('hidden');
+  el('dashboard').classList.remove('hidden');
+  await refresh({manual:true});
+  startPolling();
+}
 
-        async function updateGenres() {
-            const genreInput = document.getElementById('genre-input');
-            if (!genreInput) {
-                return;
-            }
-            const genres = genreInput.value
-                .split(',')
-                .map(genre => genre.trim())
-                .filter(Boolean);
-            try {
-                const response = await fetch('/admin', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ genres })
-                });
-                const payload = await parseJsonSafe(response);
+async function refresh({manual=false} = {}){
+  if(refreshInFlight){
+    return;
+  }
 
-                if (response.ok) {
-                    await loadDashboard();
-                } else {
-                    alert(readErrorMessage(payload, "Failed to update genres."));
-                }
-            } catch (error) {
-                alert("Genre update request failed. Please try again.");
-            }
-        }
+  refreshInFlight = true;
+  el('manual-refresh').disabled = true;
+  setRefreshStatus(manual ? 'Refreshing…' : 'Live refresh…');
 
-        async function logout() {
-            try {
-                const response = await fetch('/admin/logout');
-                const payload = await parseJsonSafe(response);
-                if (!response.ok) {
-                    alert(readErrorMessage(payload, "Logout failed."));
-                    return;
-                }
-            } catch (error) {
-                alert("Logout request failed. Please check your connection and try again.");
-                return;
-            }
+  try {
+    const [dashResp,pendingResp] = await Promise.all([fetch('/admin'), fetch('/admin/requests/pending')]);
+    const dash = await parseJsonSafe(dashResp); const pending = await parseJsonSafe(pendingResp);
 
-            document.getElementById('dashboard').classList.add('hidden');
-            document.getElementById('login-form').classList.remove('hidden');
-        }
-    </script>
+    if(!dashResp.ok || !pendingResp.ok){
+      setRefreshStatus('Could not refresh moderation view.', true);
+      return;
+    }
+
+    el('system-mode').value = dash.system_mode || 'strict';
+    el('public-join-base-url').value = dash.public_join_base_url || '';
+
+    const joinUrl = dash.join_url || '';
+    el('join-url-text').textContent = joinUrl || '(not available)';
+    const share = joinUrl ? `megahard://join?server=${encodeURIComponent(joinUrl)}` : '';
+    el('join-share-text').textContent = share;
+    const qr = el('join-qr');
+    if (share) {
+      qr.src = `https://chart.googleapis.com/chart?cht=qr&chs=220x220&chl=${encodeURIComponent(share)}`;
+      qr.style.display = 'block';
+    } else {
+      qr.style.display = 'none';
+      qr.removeAttribute('src');
+    }
+    const rules = dash.rules || {};
+    el('allowed-artists').value = listToCsv(rules.allowed_artists);
+    el('blocked-artists').value = listToCsv(rules.blocked_artists);
+    el('allowed-genres').value = listToCsv(rules.allowed_genres);
+    el('blocked-genres').value = listToCsv(rules.blocked_genres);
+    el('duplicate-prevention').checked = rules.duplicate_prevention !== false;
+    el('max-approved').value = rules.max_approved_queue_length || 50;
+    el('guest-cooldown').value = rules.guest_cooldown_minutes || 0;
+    el('guest-active-cap').value = rules.max_active_requests_per_guest || 2;
+
+    const pendingRows = el('pending-rows');
+    pendingRows.innerHTML = '';
+    (pending.requests || []).forEach(r => {
+      pendingRows.innerHTML += `<tr><td>${r.request_id}</td><td>${r.artist_name} - ${r.song_name}</td><td>${r.guest_nickname || r.requested_by}</td><td>
+        <button onclick="approve(${r.request_id})">approve</button>
+        <button onclick="rejectReq(${r.request_id})">reject</button></td></tr>`;
+    });
+
+    const queueRows = el('queue-rows');
+    queueRows.innerHTML = '';
+    (dash.queue || []).forEach(r => {
+      const remove = r.state === 'approved' ? `<button onclick="removeApproved(${r.request_id})">remove</button>` : '';
+      queueRows.innerHTML += `<tr><td>${r.request_id}</td><td>${r.state}</td><td>${r.Artist} - ${r.Song}</td><td>${r.guest_nickname || 'guest'}</td><td>${remove}</td></tr>`;
+    });
+
+    setRefreshStatus(`Updated at ${new Date().toLocaleTimeString()}`);
+  } catch (_) {
+    setRefreshStatus('Could not refresh moderation view.', true);
+  } finally {
+    refreshInFlight = false;
+    el('manual-refresh').disabled = false;
+  }
+}
+
+async function approve(id){ await fetch(`/admin/requests/approve?request_id=${id}`); await refresh({manual:true}); }
+async function rejectReq(id){
+  const reason = prompt('Reject reason','rejected_by_admin') || 'rejected_by_admin';
+  await fetch(`/admin/requests/reject?request_id=${id}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({reason})});
+  await refresh({manual:true});
+}
+async function removeApproved(id){ await fetch(`/admin/requests/remove?request_id=${id}`); await refresh({manual:true}); }
+
+async function saveJoinSettings(){
+  const resp = await fetch('/admin/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({public_join_base_url: el('public-join-base-url').value})});
+  if(!resp.ok) alert('Failed to save join URL setting');
+  await refresh({manual:true});
+}
+
+async function saveRules(){
+  const rules = {
+    allowed_artists: csvToList(el('allowed-artists').value),
+    blocked_artists: csvToList(el('blocked-artists').value),
+    allowed_genres: csvToList(el('allowed-genres').value),
+    blocked_genres: csvToList(el('blocked-genres').value),
+    duplicate_prevention: el('duplicate-prevention').checked,
+    max_approved_queue_length: parseInt(el('max-approved').value || '50', 10),
+    guest_cooldown_minutes: parseInt(el('guest-cooldown').value || '0', 10),
+    max_active_requests_per_guest: parseInt(el('guest-active-cap').value || '2', 10)
+  };
+  const resp = await fetch('/admin/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rules})});
+  if(!resp.ok) alert('Failed to save rules');
+  await refresh({manual:true});
+}
+
+async function saveSettings(){
+  const resp = await fetch('/admin/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({system_mode: el('system-mode').value})});
+  if(!resp.ok) alert('Failed to save settings');
+  await refresh({manual:true});
+}
+
+async function logout(){
+  stopPolling();
+  await fetch('/admin/logout');
+  el('dashboard').classList.add('hidden');
+  el('login-card').classList.remove('hidden');
+  setRefreshStatus('');
+}
+</script>
 </body>
 </html>

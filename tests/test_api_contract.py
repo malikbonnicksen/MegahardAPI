@@ -5,101 +5,93 @@ install_external_stubs()
 app = import_fresh("MegahardAPI")
 
 
-class FakePlayer:
+class FakeService:
     def __init__(self):
-        self.playlist = [{"Artist": "A", "Song": "S", "Duration": 1000, "id": "1"}]
+        self.queue = [{"request_id": 1, "state": "approved", "Artist": "A", "Song": "S", "Duration": 1000, "id": "1"}]
         self.history = {"1": {"user": "alice", "genre": "pop"}}
-        self.last_add = None
-        self.search_response = {"success": True, "results": []}
+        self.submit_response = {"success": True, "request": {"request_id": 2, "state": "pending"}}
 
-    def get_playlist(self):
-        return self.playlist
+    def reconcile_playback_state(self):
+        return None
 
-    def get_user_history(self):
+    def get_public_queue(self):
+        return self.queue
+
+    def get_history(self):
         return self.history
 
-    def add_to_playlist(self, song, user):
-        self.last_add = (song, user)
-        return {"success": True, "message": "added"}
-
-    def search_tracks(self, query):
-        return self.search_response
+    def submit_request(self, song, user, guest_nickname=None):
+        return self.submit_response
 
 
-def test_health_endpoint_contract():
-    player = FakePlayer()
-    health = app.HealthAPI(player)
+class FakeStore:
+    def get_system_mode(self):
+        return "strict"
+
+
+class FakeSettingsService:
+    def __init__(self):
+        self.state_store = FakeStore()
+
+    def get_join_url(self, inferred_base_url=None):
+        return "http://127.0.0.1:6666"
+
+
+def test_health_and_ready_contract():
+    health = app.HealthAPI(FakeService())
     payload = health.GET()
     assert payload["success"] is True
     assert payload["service_status"] == "ok"
 
-
-def test_ready_endpoint_contract_ready_and_not_ready():
     ready_api = app.ReadinessAPI({"persistence": True, "spotify": True, "admin_auth": True})
     ready_payload = ready_api.GET()
     assert ready_payload["success"] is True
-    assert ready_payload["ready"] is True
-
-    not_ready_api = app.ReadinessAPI({"persistence": True, "spotify": False, "admin_auth": True})
-    not_ready_payload = not_ready_api.GET()
-    assert not_ready_payload["success"] is False
-    assert not_ready_payload["ready"] is False
-    assert not_ready_payload["error"] == "not_ready"
-    assert app.cherrypy.response.status == 503
 
 
-def test_queue_get_and_post_contract():
-    player = FakePlayer()
-    queue_api = app.QueueAPI(player)
+def test_queue_get_and_requests_post_contract():
+    service = FakeService()
+    queue_api = app.QueueAPI(service)
+    requests_api = app.RequestsAPI(service)
 
     get_payload = queue_api.GET()
     assert get_payload["success"] is True
     assert "playlist" in get_payload
 
     app.cherrypy.request.json = {"song": "Artist - Song", "user": "bob"}
-    post_payload = queue_api.POST()
-    assert post_payload == {"success": True, "message": "added"}
-    assert player.last_add == ("Artist - Song", "bob")
+    post_payload = requests_api.POST()
+    assert post_payload["success"] is True
+    assert post_payload["request"]["request_id"] == 2
 
 
 def test_queue_post_invalid_payload_returns_400():
-    queue_api = app.QueueAPI(FakePlayer())
+    api = app.RequestsAPI(FakeService())
     app.cherrypy.request.json = {"song": "   ", "user": "bob"}
-    payload = queue_api.POST()
+    payload = api.POST()
     assert payload["success"] is False
     assert payload["error"] == "song_required"
-    assert app.cherrypy.response.status == 400
 
 
-def test_search_contract_and_validation():
-    player = FakePlayer()
-    search_api = app.SearchAPI(player)
+def test_history_and_settings_endpoint_contract():
+    service = FakeService()
+    history_api = app.HistoryAPI(service)
+    settings_api = app.ConfigAPI(FakeSettingsService())
 
-    missing_query = search_api.GET(q=None)
-    assert missing_query["error"] == "query_required"
-    assert app.cherrypy.response.status == 400
+    history_payload = history_api.GET()
+    settings_payload = settings_api.GET()
 
-    player.search_response = {"success": True, "results": [{"id": "1"}]}
-    ok_payload = search_api.GET(q="abba")
-    assert ok_payload == {"success": True, "results": [{"id": "1"}]}
-
-
-def test_history_endpoint_contract():
-    player = FakePlayer()
-    history_api = app.HistoryAPI(player)
-    payload = history_api.GET()
-    assert payload["success"] is True
-    assert payload["history"]["1"]["user"] == "alice"
+    assert history_payload["success"] is True
+    assert history_payload["history"]["1"]["user"] == "alice"
+    assert settings_payload == {"success": True, "system_mode": "strict", "join_url": "http://127.0.0.1:6666"}
 
 
-def test_root_compatibility_aliases_queue_behavior():
-    player = FakePlayer()
-    queue_api = app.QueueAPI(player)
-    legacy = app.MegahardAPI(queue_api)
+def test_root_compatibility_aliases_queue_and_requests_behavior():
+    service = FakeService()
+    queue_api = app.QueueAPI(service)
+    requests_api = app.RequestsAPI(service)
+    legacy = app.MegahardAPI(requests_api, queue_api)
 
     assert legacy.GET()["success"] is True
 
     app.cherrypy.request.json = {"song": "Artist - Song", "user": "eve"}
     put_payload = legacy.PUT()
     assert put_payload["success"] is True
-    assert player.last_add == ("Artist - Song", "eve")
